@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Solar System Mini Project</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Arial; background:#08121a; color:#e6f0ff; display:flex; gap:20px; padding:18px; }
+    #ui { width:320px; }
+    canvas { background: radial-gradient(circle at 30% 20%, #0b2a3a, #02060a); border-radius:8px; box-shadow:0 6px 18px rgba(0,0,0,0.7); }
+    .control { margin:8px 0; }
+    label { display:block; margin-bottom:6px; font-size:13px; color:#cfe9ff; }
+    .info { background:#0b2130; padding:10px; border-radius:6px; margin-top:12px; font-size:14px; line-height:1.3; }
+    button { padding:8px 12px; border-radius:6px; border: none; cursor:pointer; background:#1b90ff; color:white; }
+    input[type=range] { width:100%; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <h2>Solar System — Demo</h2>
+    <div class="control"><label>Distance compression: <span id="compressVal">50</span>x</label>
+      <input id="compress" type="range" min="1" max="500" value="50" /></div>
+    <div class="control"><label>Speed</label><input id="speed" type="range" min="0.1" max="6" step="0.1" value="1" /></div>
+    <div class="control">
+      <button id="play">Pause</button>
+    </div>
+    <div class="info" id="planetInfo">Click a planet to see facts.</div>
+  </div>
+
+  <canvas id="c" width="880" height="620"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const center = {x: W/2, y: H/2};
+  // Data: diameters (km) and orbital radius (distance from sun, km)
+  const planets = [
+    {name:'Mercury', diam:4879, dist:57910000, color:'#bdbdbd', fact:'Small, cratered, no atmosphere'},
+    {name:'Venus', diam:12104, dist:108200000, color:'#e0b07a', fact:'Thick CO₂ atmosphere, hottest planet'},
+    {name:'Earth', diam:12742, dist:149600000, color:'#3b9cff', fact:'Only known life-bearing planet'},
+    {name:'Mars', diam:6779, dist:227940000, color:'#b84a2a', fact:'Red, has largest volcano Olympus Mons'},
+    {name:'Jupiter', diam:139820, dist:778330000, color:'#caa07a', fact:'Largest planet; gas giant'},
+    {name:'Saturn', diam:116460, dist:1429400000, color:'#e7d3a6', fact:'Has visible rings'},
+    {name:'Uranus', diam:50724, dist:2870990000, color:'#9be0e6', fact:'Ice giant, rotates on its side'},
+    {name:'Neptune', diam:49244, dist:4504300000, color:'#2f6bd6', fact:'Farthest major planet; strong winds'},
+  ];
+  // Sun
+  const sun = {diam:1391000, color:'#ffd27f'};
+
+  // scale: make Sun visually ~140 px wide for canvas baseline, and compress distances
+  // baselineScale converts real km -> visual px for diameters
+  const sunVisualPx = 140; // choose
+  const diameterScale = sunVisualPx / sun.diam; // px per km for diameter
+  // function to get planet visual radius (px) and orbital radius (px) using compression factor
+  function computeVisual(plan, compression) {
+    const r_px = (plan.diam * diameterScale) / 2; // radius in px
+    // distance: convert km to px with a separate scale so distances are visible
+    // choose distance baseline: use Earth's dist -> ~150 px at compression=1
+    const baseDistScale = 150 / 149600000; // px per km
+    const dist_px = (plan.dist * baseDistScale) / compression;
+    return {r_px, dist_px};
+  }
+
+  let time = 0;
+  let running = true;
+
+  const compressInput = document.getElementById('compress');
+  const compressVal = document.getElementById('compressVal');
+  const speedInput = document.getElementById('speed');
+  const playBtn = document.getElementById('play');
+  const infoBox = document.getElementById('planetInfo');
+
+  function draw() {
+    // background
+    ctx.clearRect(0,0,W,H);
+    // stars
+    for(let i=0;i<60;i++){
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect((i*37)%W, (i*73)%H, 1,1);
+    }
+    // Sun
+    const sunR = sunVisualPx/2;
+    ctx.beginPath();
+    const grad = ctx.createRadialGradient(center.x, center.y, sunR*0.2, center.x, center.y, sunR);
+    grad.addColorStop(0, '#fff8e6');
+    grad.addColorStop(0.4, '#ffd27f');
+    grad.addColorStop(1, '#ff9d3a');
+    ctx.fillStyle = grad;
+    ctx.arc(center.x, center.y, sunR, 0, Math.PI*2);
+    ctx.fill();
+
+    // planets
+    const compression = Number(compressInput.value);
+    const speed = Number(speedInput.value);
+    planets.forEach((p, idx) => {
+      const v = computeVisual(p, compression);
+      const ang = time * speed / ( (p.dist/1000000) ); // approximate period mapping
+      const x = center.x + Math.cos(ang + idx*0.3) * (v.dist_px + sunR + 20);
+      const y = center.y + Math.sin(ang + idx*0.3) * (v.dist_px + sunR + 20);
+
+      // orbit
+      ctx.beginPath();
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.ellipse(center.x, center.y, v.dist_px + sunR + 20, v.dist_px + sunR + 20, 0, 0, Math.PI*2);
+      ctx.stroke();
+
+      // planet
+      ctx.beginPath();
+      ctx.fillStyle = p.color;
+      const drawR = Math.max(1, v.r_px); // ensure visibility
+      ctx.arc(x, y, drawR, 0, Math.PI*2);
+      ctx.fill();
+
+      // label small
+      ctx.font = '11px system-ui';
+      ctx.fillStyle = 'rgba(230,240,255,0.9)';
+      ctx.fillText(p.name, x + drawR + 4, y + 4);
+
+      // store click region
+      p._clickRegion = {x,y,r:drawR};
+    });
+  }
+
+  function animate() {
+    if (running) time += 0.02;
+    draw();
+    requestAnimationFrame(animate);
+  }
+
+  // interaction
+  canvas.addEventListener('click', (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    const found = planets.find(p => {
+      const c = p._clickRegion || {x:-999,y:-999,r:0};
+      const dx = mx - c.x; const dy = my - c.y;
+      return dx*dx + dy*dy <= (c.r+4)*(c.r+4);
+    });
+    if (found) {
+      infoBox.innerHTML = `<strong>${found.name}</strong><br>${found.fact}<br>
+      Diameter: ${found.diam.toLocaleString()} km<br>Avg distance from Sun: ${found.dist.toLocaleString()} km`;
+    } else {
+      infoBox.textContent = 'Click a planet to see facts.';
+    }
+  });
+
+  playBtn.addEventListener('click', () => {
+    running = !running;
+    playBtn.textContent = running ? 'Pause' : 'Play';
+  });
+
+  compressInput.addEventListener('input', () => {
+    compressVal.textContent = compressInput.value;
+  });
+
+  // initial draw + animate
+  draw();
+  requestAnimationFrame(animate);
+})();
+</script>
+</body>
+</html>
